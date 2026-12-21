@@ -14,11 +14,23 @@ func main() {
 		log.Panicf("ERROR: Not was possible to create the listener at Port => %s", TCPPort)
 	}
 
-	conn, err := listener.Accept()
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			log.Print("WARNING: Connection not Accepted!!!")
+		}
+		getMessageFromConn(conn)
+	}
+}
+
+func getMessageFromConn(conn net.Conn) {
+	content := make([]byte, 512)
+
+	n, err := conn.Read(content)
 	if err != nil {
-		log.Print("WARNING: Connection not Accepted!!!")
+		log.Print("WARNING: Not was possible read the content from this connection.")
+		conn.Close()
 	}
 
-	fmt.Println(listener.Addr().String())
-	fmt.Println(conn.Close())
+	fmt.Print(n)
 }
