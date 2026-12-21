@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"net"
 )
@@ -13,6 +12,12 @@ type Message struct {
 	content string
 	typeM   int
 }
+
+const (
+	NewMessage = iota
+	NewConn
+	CloseConn
+)
 
 func main() {
 	listener, err := net.Listen("tcp", ":"+TCPPort)
@@ -29,7 +34,6 @@ func main() {
 		chanMessages := make(chan Message)
 
 		go getMessageFromConn(conn, chanMessages)
-
 		go getMessageFromChan(chanMessages)
 	}
 }
@@ -37,7 +41,7 @@ func main() {
 func getMessageFromChan(chanM chan Message) {
 	for {
 		message := <-chanM
-		log.Print(message)
+		log.Print(message.typeM)
 	}
 }
 
@@ -51,12 +55,12 @@ func getMessageFromConn(conn net.Conn, chanM chan Message) {
 			conn.Close()
 		}
 
-		fmt.Print(string(content))
-
-		chanM <- Message{
+		mess := Message{
 			conn:    conn,
 			content: string(content),
-			typeM:   0,
+			typeM:   NewMessage,
 		}
+
+		chanM <- mess
 	}
 }
