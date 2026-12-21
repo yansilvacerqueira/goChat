@@ -8,6 +8,12 @@ import (
 
 const TCPPort = "6979"
 
+type Message struct {
+	conn    net.Conn
+	content string
+	typeM   int
+}
+
 func main() {
 	listener, err := net.Listen("tcp", ":"+TCPPort)
 	if err != nil {
@@ -19,18 +25,38 @@ func main() {
 		if err != nil {
 			log.Print("WARNING: Connection not Accepted!!!")
 		}
-		getMessageFromConn(conn)
+
+		chanMessages := make(chan Message)
+
+		go getMessageFromConn(conn, chanMessages)
+
+		go getMessageFromChan(chanMessages)
 	}
 }
 
-func getMessageFromConn(conn net.Conn) {
-	content := make([]byte, 512)
-
-	n, err := conn.Read(content)
-	if err != nil {
-		log.Print("WARNING: Not was possible read the content from this connection.")
-		conn.Close()
+func getMessageFromChan(chanM chan Message) {
+	for {
+		message := <-chanM
+		log.Print(message)
 	}
+}
 
-	fmt.Print(n)
+func getMessageFromConn(conn net.Conn, chanM chan Message) {
+	for {
+		content := make([]byte, 512)
+
+		_, err := conn.Read(content)
+		if err != nil {
+			log.Print("WARNING: Not was possible read the content from this connection.")
+			conn.Close()
+		}
+
+		fmt.Print(string(content))
+
+		chanM <- Message{
+			conn:    conn,
+			content: string(content),
+			typeM:   0,
+		}
+	}
 }
