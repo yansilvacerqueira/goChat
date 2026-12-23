@@ -3,8 +3,9 @@ package main
 import (
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net"
+	"os"
 )
 
 const TCPPort = "6979"
@@ -24,14 +25,17 @@ const (
 func main() {
 	listener, err := net.Listen("tcp", ":"+TCPPort)
 	if err != nil {
-		log.Panicf("ERROR: Not was possible to create the listener at Port => %s", TCPPort)
+		slog.Error("failed to start listener", "port", TCPPort, "err", err)
+		os.Exit(1)
 	}
 
 	defer func() {
 		if err := listener.Close(); err != nil {
-			log.Panicf("ERROR: Close Listener => %s", err)
+			slog.Error("failed to close listener", "err", err)
 		}
 	}()
+
+	slog.Info("server listening", "addr", listener.Addr().String())
 
 	chanMessages := make(chan Message)
 	go subscribeToChan(chanMessages)
@@ -39,7 +43,7 @@ func main() {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			log.Print("WARNING: Connection not Accepted!!!")
+			slog.Warn("failed to accept connection", "err", err)
 			continue
 		}
 
@@ -62,6 +66,8 @@ func subscribeToChan(chanM chan Message) {
 		switch message.typeM {
 		case NewConn:
 			connections[key] = message.conn
+			slog.Info("client connected", "client", key, "total", len(connections))
+
 		case CloseConn:
 			if _, ok := connections[key]; !ok {
 				continue
@@ -70,19 +76,18 @@ func subscribeToChan(chanM chan Message) {
 			delete(connections, key)
 
 			if err := message.conn.Close(); err != nil {
-				log.Printf("close %s: %v", key, err)
+				slog.Warn("failed to close connection", "client", key, "err", err)
 			}
-		case NewMessage:
-			for _, v := range connections {
+			slog.Info("client disconnected", "client", key, "total", len(connections))
 
-				sameConn := connections[key] == v
-				if sameConn {
+		case NewMessage:
+			for k, v := range connections {
+				if k == key {
 					continue
 				}
 
-				_, err := v.Write([]byte(message.content))
-				if err != nil {
-					log.Print("WARNING: Not was possible write the message")
+				if _, err := v.Write([]byte(message.content)); err != nil {
+					slog.Warn("failed to write message", "client", k, "sender", key, "err", err)
 				}
 			}
 		}
@@ -114,7 +119,7 @@ func getMessageFromConn(conn net.Conn, chanM chan Message) {
 
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
-				log.Printf("WARNING: read problem %s: %v", conn.RemoteAddr(), err)
+				slog.Warn("failed to read from client", "client", conn.RemoteAddr().String(), "err", err)
 			}
 			return
 		}
