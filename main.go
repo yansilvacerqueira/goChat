@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"log"
 	"net"
 )
@@ -24,6 +26,13 @@ func main() {
 	if err != nil {
 		log.Panicf("ERROR: Not was possible to create the listener at Port => %s", TCPPort)
 	}
+
+	defer func() {
+		if err := listener.Close(); err != nil {
+			log.Panicf("ERROR: Close Listener => %s", err)
+		}
+	}()
+
 	chanMessages := make(chan Message)
 	go subscribeToChan(chanMessages)
 
@@ -31,12 +40,12 @@ func main() {
 		conn, err := listener.Accept()
 		if err != nil {
 			log.Print("WARNING: Connection not Accepted!!!")
+			continue
 		}
 
 		chanMessages <- Message{
-			conn:    conn,
-			content: "",
-			typeM:   NewConn,
+			conn:  conn,
+			typeM: NewConn,
 		}
 
 		go getMessageFromConn(conn, chanMessages)
@@ -53,6 +62,16 @@ func subscribeToChan(chanM chan Message) {
 		switch message.typeM {
 		case NewConn:
 			connections[key] = message.conn
+		case CloseConn:
+			if _, ok := connections[key]; !ok {
+				continue
+			}
+
+			delete(connections, key)
+
+			if err := message.conn.Close(); err != nil {
+				log.Printf("close %s: %v", key, err)
+			}
 		case NewMessage:
 			for _, v := range connections {
 
@@ -71,21 +90,33 @@ func subscribeToChan(chanM chan Message) {
 }
 
 func getMessageFromConn(conn net.Conn, chanM chan Message) {
+	defer func() {
+		chanM <- Message{
+			conn:  conn,
+			typeM: CloseConn,
+		}
+	}()
+
 	content := make([]byte, 512)
 
 	for {
 		n, err := conn.Read(content)
+		hasContent := n > 0
+
+		if hasContent {
+			mess := Message{
+				conn:    conn,
+				content: string(content[:n]),
+				typeM:   NewMessage,
+			}
+			chanM <- mess
+		}
+
 		if err != nil {
-			log.Print("WARNING: Not was possible read the content from this connection.")
-			conn.Close()
+			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+				log.Printf("WARNING: read problem %s: %v", conn.RemoteAddr(), err)
+			}
+			return
 		}
-
-		mess := Message{
-			conn:    conn,
-			content: string(content[:n]),
-			typeM:   NewMessage,
-		}
-
-		chanM <- mess
 	}
 }
